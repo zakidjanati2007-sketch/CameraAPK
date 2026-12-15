@@ -52,6 +52,8 @@ public class MainActivity extends AppCompatActivity {
     private FaceTracker face;
     private volatile Mask mask;
     private HairOutliner hair;
+    private HeadSegmenter head;
+    private volatile HeadPaint.Region region;
     private volatile boolean hairBusy;
     private volatile List<PointF[]> hairLoops = new ArrayList<>();
 
@@ -81,6 +83,11 @@ public class MainActivity extends AppCompatActivity {
                 hair = new HairOutliner(this);
             } catch (Exception e) {
                 Log.e(TAG, "hair model", e);
+            }
+            try {
+                head = new HeadSegmenter(this);
+            } catch (Exception e) {
+                Log.e(TAG, "head model", e);
             }
         });
 
@@ -268,13 +275,28 @@ public class MainActivity extends AppCompatActivity {
                 shapes = face.detect(frame, SystemClock.uptimeMillis());
             }
 
-            if (hair != null && !hairBusy) {
+            int w = frame.getWidth();
+            int h = frame.getHeight();
+            float[] points = face == null ? null : face.points3d(w, h);
+            Mask current = mask;
+            boolean wearing = current != null && points != null;
+
+            if (points == null) {
+                region = null;
+            }
+
+            // مع القناع نقسم الرأس، وبدونه نرسم محيط الشعر
+            if (!hairBusy && (wearing ? head != null : hair != null)) {
                 hairBusy = true;
                 hairThread.execute(() -> {
                     try {
-                        hairLoops = hair.outline(frame);
+                        if (wearing) {
+                            region = head.segment(frame, points);
+                        } else {
+                            hairLoops = hair.outline(frame);
+                        }
                     } catch (Exception e) {
-                        Log.e(TAG, "hair", e);
+                        Log.e(TAG, "segment", e);
                     } finally {
                         hairBusy = false;
                     }
@@ -282,7 +304,7 @@ public class MainActivity extends AppCompatActivity {
             }
 
             List<PointF[]> result = shapes;
-            Bitmap shown = wear(frame);
+            Bitmap shown = wearing ? wear(frame, current, points) : frame;
             runOnUiThread(() -> view.show(shown, result, hairLoops));
 
         } catch (Exception e) {
@@ -292,26 +314,14 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    // يعيد رسم بكسلات الوجه حسب القناع، على نسخة من الإطار
-    private Bitmap wear(Bitmap frame) {
-
-        Mask current = mask;
-
-        if (current == null || face == null) {
-            return frame;
-        }
+    // يعيد رسم بكسلات الوجه والرأس حسب القناع، على نسخة من الإطار
+    private Bitmap wear(Bitmap frame, Mask current, float[] points) {
 
         int w = frame.getWidth();
         int h = frame.getHeight();
-        float[] points = face.points3d(w, h);
-
-        if (points == null) {
-            return frame;
-        }
-
         int[] pixels = new int[w * h];
         frame.getPixels(pixels, 0, w, 0, 0, w, h);
-        current.repaint(points).apply(pixels, w, h, points);
+        current.repaint(points).apply(pixels, w, h, points, region);
 
         return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888);
     }
@@ -341,6 +351,10 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         hairThread.execute(() -> {
+            if (head != null) {
+                head.close();
+                head = null;
+            }
             if (hair != null) {
                 hair.close();
                 hair = null;

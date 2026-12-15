@@ -99,6 +99,10 @@ class MaskReader {
             return result;
         }
 
+        // لا يبقى إلا القناع نفسه: الأخضر وخطوطه
+        MaskClean.clean(pixels, w, h);
+        upright = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888);
+
         // هامش شفاف حول القناع، مع نقل النقاط معه
         int padX = w * 2 / 5;
         int padY = h * 2 / 5;

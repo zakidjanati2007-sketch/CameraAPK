@@ -38,7 +38,9 @@ final class Repaint {
     private final short[] triangles;
     private final boolean[] hole;
 
+    private final HeadPaint head;
     private int[] source = new int[0];
+    private int[] under = new int[0];
     private float[] light = new float[0];
     private long[] sums = new long[0];
     private final float[] pos = new float[COUNT * 2];
@@ -87,6 +89,7 @@ final class Repaint {
 
         height = new float[gray.length];
         blur(gray, height, mw, mh, Math.max(1, mw / 200));
+        head = new HeadPaint(mask, mw, mh, this.maskPoints);
     }
 
     // شبكة الوجه تقف أسفل منبت الشعر، فنرفع أعلى الجبهة قليلا
@@ -130,8 +133,26 @@ final class Repaint {
         return out;
     }
 
+    /** مركز الوجه وعرضه: {x, y, العرض}. */
+    static float[] anchor(float[] face) {
+
+        float x = 0;
+        float y = 0;
+
+        for (int i : new int[]{10, 152, 234, 454}) {
+            x += face[i * 3] / 4;
+            y += face[i * 3 + 1] / 4;
+        }
+
+        float width = (float) Math.hypot(face[454 * 3] - face[234 * 3],
+                face[454 * 3 + 1] - face[234 * 3 + 1]);
+
+        return new float[]{x, y, width};
+    }
+
     /** face: x,y,z لكل نقطة من الـ468. تعدل pixels مباشرة. */
-    void apply(int[] pixels, int w, int h, float[] face) {
+    void apply(int[] pixels, int w, int h, float[] face,
+               HeadPaint.Region region) {
 
         float[] flat = new float[POINTS * 2];
 
@@ -180,6 +201,17 @@ final class Repaint {
         int rh = y1 - y0;
         float mean = smoothLight(w, x0, y0, rw, rh,
                 Math.max(2, (int) (faceWidth * 0.03f)), flat);
+
+        // ما حول الوجه أولا: الرأس ثم أشكال القناع، والوجه فوقهما
+        float[] at = anchor(face);
+        head.skin(pixels, source, w, h, region, at[0], at[1], at[2]);
+        head.sprite(pixels, w, h, face, mean / 135f);
+
+        if (under.length != pixels.length) {
+            under = new int[pixels.length];
+        }
+
+        System.arraycopy(pixels, 0, under, 0, pixels.length);
 
         // من الأبعد إلى الأقرب (z الأصغر أقرب)
         Integer[] order = new Integer[hole.length];
@@ -444,10 +476,15 @@ final class Repaint {
                 float sy = wa * cam[a * 2 + 1] + wb * cam[b * 2 + 1]
                         + wc * cam[c * 2 + 1] - 0.5f;
                 int skin = sample(source, w, h, sx, sy);
+                // خارج حدود الوجه نمزج مع الرأس المرسوم لا مع الكاميرا
+                float inner = (a < POINTS ? wa : 0) + (b < POINTS ? wb : 0)
+                        + (c < POINTS ? wc : 0);
+                int back = mix(under[y * w + x], skin,
+                        Math.max(0, Math.min(256, (int) (inner * 256))));
                 float alpha = wa * pa + wb * pb + wc * pc;
 
                 if (alpha <= 0.004f) {
-                    pixels[y * w + x] = skin | 0xff000000;
+                    pixels[y * w + x] = back | 0xff000000;
                     continue;
                 }
 
@@ -473,9 +510,9 @@ final class Repaint {
                 float shine = wa * gloss[a] + wb * gloss[b] + wc * gloss[c];
                 float add = detail + relief + shine * ratio;
 
-                int r = channel(paintColor >> 16, lit, add, skin >> 16, alpha);
-                int g = channel(paintColor >> 8, lit, add, skin >> 8, alpha);
-                int blue = channel(paintColor, lit, add, skin, alpha);
+                int r = channel(paintColor >> 16, lit, add, back >> 16, alpha);
+                int g = channel(paintColor >> 8, lit, add, back >> 8, alpha);
+                int blue = channel(paintColor, lit, add, back, alpha);
 
                 pixels[y * w + x] = 0xff000000 | r << 16 | g << 8 | blue;
             }
@@ -530,7 +567,7 @@ final class Repaint {
         return mix(mix(p[i], p[i + 1], fx), mix(p[i + w], p[i + w + 1], fx), fy);
     }
 
-    private static int mix(int a, int b, int f) {
+    static int mix(int a, int b, int f) {
         int even = ((a & 0x00ff00ff) * (256 - f) + (b & 0x00ff00ff) * f) >>> 8;
         int odd = ((a >>> 8) & 0x00ff00ff) * (256 - f)
                 + ((b >>> 8) & 0x00ff00ff) * f;

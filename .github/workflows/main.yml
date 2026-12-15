@@ -27,6 +27,7 @@ jobs:
           base=https://storage.googleapis.com/mediapipe-models
           curl -fL --retry 3 -o app/src/main/assets/face_landmarker.task $base/face_landmarker/face_landmarker/float16/1/face_landmarker.task
           curl -fL --retry 3 -o app/src/main/assets/hair_segmenter.tflite $base/image_segmenter/hair_segmenter/float32/latest/hair_segmenter.tflite
+          curl -fL --retry 3 -o app/src/main/assets/selfie_multiclass.tflite $base/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite
 
       - name: Assemble Debug APK
         run: gradle assembleDebug --stacktrace
