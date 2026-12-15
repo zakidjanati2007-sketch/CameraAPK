@@ -232,7 +232,7 @@ class MaskReader {
             int c = p[i];
             int light = (Color.red(c) * 3 + Color.green(c) * 6
                     + Color.blue(c)) / 10;
-            float t = Math.min(5, light * 6 / 256) / 5f;
+            float t = Math.min(11, light * 12 / 256) / 11f;
 
             p[i] = Color.argb(c >>> 24,
                     (int) (5 + 190 * t * t),

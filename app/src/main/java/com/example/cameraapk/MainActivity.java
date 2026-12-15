@@ -50,6 +50,7 @@ public class MainActivity extends AppCompatActivity {
 
     private FaceView view;
     private FaceTracker face;
+    private volatile Mask mask;
     private HairOutliner hair;
     private volatile boolean hairBusy;
     private volatile List<PointF[]> hairLoops = new ArrayList<>();
@@ -63,7 +64,7 @@ public class MainActivity extends AppCompatActivity {
         setContentView(buildScreen());
 
         try {
-            view.setMask(Mask.load(this));
+            setMask(Mask.load(this));
         } catch (Exception e) {
             Log.e(TAG, "saved mask", e);
         }
@@ -122,7 +123,7 @@ public class MainActivity extends AppCompatActivity {
         }));
         bar.addView(button("إزالة القناع", v -> {
             Mask.delete(this);
-            view.setMask(null);
+            setMask(null);
         }));
         root.addView(bar, bottom());
 
@@ -184,8 +185,13 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void setMask(Mask value) {
+        mask = value;
+        view.setMasked(value != null);
+    }
+
     private void use(Mask mask) {
-        view.setMask(mask);
+        setMask(mask);
         view.showNotice("تم وضع القناع");
 
         try {
@@ -276,14 +282,38 @@ public class MainActivity extends AppCompatActivity {
             }
 
             List<PointF[]> result = shapes;
-            float[] points = face == null ? null : face.points();
-            runOnUiThread(() -> view.show(frame, result, hairLoops, points));
+            Bitmap shown = wear(frame);
+            runOnUiThread(() -> view.show(shown, result, hairLoops));
 
         } catch (Exception e) {
             Log.e(TAG, "frame", e);
         } finally {
             image.close();
         }
+    }
+
+    // يعيد رسم بكسلات الوجه حسب القناع، على نسخة من الإطار
+    private Bitmap wear(Bitmap frame) {
+
+        Mask current = mask;
+
+        if (current == null || face == null) {
+            return frame;
+        }
+
+        int w = frame.getWidth();
+        int h = frame.getHeight();
+        float[] points = face.points3d(w, h);
+
+        if (points == null) {
+            return frame;
+        }
+
+        int[] pixels = new int[w * h];
+        frame.getPixels(pixels, 0, w, 0, 0, w, h);
+        current.repaint(points).apply(pixels, w, h, points);
+
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888);
     }
 
     // تدوير الإطار ليكون قائما ومعكوسا كالمرآة

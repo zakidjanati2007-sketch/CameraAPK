@@ -46,11 +46,25 @@ class FaceTracker {
 
     private final FaceLandmarker landmarker;
     private float[] smooth;
+    private float[] depth;
     private long lastTime;
 
-    /** كل نقاط الوجه (x,y) من 0 إلى 1 لآخر إطار، أو null. */
-    float[] points() {
-        return smooth == null ? null : smooth.clone();
+    /** x,y,z بالبكسل للنقاط الـ468 لآخر إطار، أو null. */
+    float[] points3d(int width, int height) {
+
+        if (smooth == null) {
+            return null;
+        }
+
+        float[] out = new float[Repaint.POINTS * 3];
+
+        for (int i = 0; i < Repaint.POINTS; i++) {
+            out[i * 3] = smooth[i * 2] * width;
+            out[i * 3 + 1] = smooth[i * 2 + 1] * height;
+            out[i * 3 + 2] = depth[i] * width;
+        }
+
+        return out;
     }
 
     FaceTracker(Context context) {
@@ -105,6 +119,7 @@ class FaceTracker {
 
         if (first) {
             smooth = new float[marks.size() * 2];
+            depth = new float[marks.size()];
         }
 
         for (int i = 0; i < marks.size(); i++) {
@@ -116,6 +131,7 @@ class FaceTracker {
 
             smooth[i * 2] += (x - smooth[i * 2]) * keep;
             smooth[i * 2 + 1] += (y - smooth[i * 2 + 1]) * keep;
+            depth[i] += (marks.get(i).z() - depth[i]) * keep;
         }
     }
 

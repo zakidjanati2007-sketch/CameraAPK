@@ -10,6 +10,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.Arrays;
 
 /** قناع مقبول: صورته ونقاطه فيها. */
 class Mask {
@@ -43,6 +44,74 @@ class Mask {
         this.automatic = automatic;
         this.texture = automatic ? withRing(points) : withFrame(points);
         this.triangles = Delaunay.triangulate(texture);
+    }
+
+    private Repaint repaint;
+
+    /** محرك إعادة الرسم لهذا القناع. face: x,y,z للوجه الحي. */
+    Repaint repaint(float[] face) {
+
+        if (repaint == null) {
+            int w = image.getWidth();
+            int h = image.getHeight();
+            int[] pixels = new int[w * h];
+            image.getPixels(pixels, 0, w, 0, 0, w, h);
+
+            float[] uv = automatic
+                    ? Arrays.copyOf(texture, FACE_POINTS * 2) : locate(face);
+            repaint = new Repaint(pixels, w, h, uv, automatic);
+        }
+
+        return repaint;
+    }
+
+    // القناع اليدوي: نعرف موضع كل نقطة داخل صورته من أول وجه نراه
+    private float[] locate(float[] face) {
+
+        float[] flat = new float[FACE_POINTS * 2];
+
+        for (int i = 0; i < FACE_POINTS; i++) {
+            flat[i * 2] = face[i * 3];
+            flat[i * 2 + 1] = face[i * 3 + 1];
+        }
+
+        float[] to = target(flat);
+        float[] uv = new float[FACE_POINTS * 2];
+
+        for (int i = 0; i < FACE_POINTS; i++) {
+            float x = flat[i * 2];
+            float y = flat[i * 2 + 1];
+            float best = -Float.MAX_VALUE;
+
+            for (int t = 0; t < triangles.length; t += 3) {
+                int a = triangles[t] * 2;
+                int b = triangles[t + 1] * 2;
+                int c = triangles[t + 2] * 2;
+                float area = (to[b] - to[a]) * (to[c + 1] - to[a + 1])
+                        - (to[b + 1] - to[a + 1]) * (to[c] - to[a]);
+
+                if (Math.abs(area) < 0.01f) {
+                    continue;
+                }
+
+                float wa = ((to[b] - x) * (to[c + 1] - y)
+                        - (to[b + 1] - y) * (to[c] - x)) / area;
+                float wb = ((to[c] - x) * (to[a + 1] - y)
+                        - (to[c + 1] - y) * (to[a] - x)) / area;
+                float wc = 1 - wa - wb;
+                float inside = Math.min(wa, Math.min(wb, wc));
+
+                if (inside > best) {
+                    best = inside;
+                    uv[i * 2] = wa * texture[a] + wb * texture[b]
+                            + wc * texture[c];
+                    uv[i * 2 + 1] = wa * texture[a + 1] + wb * texture[b + 1]
+                            + wc * texture[c + 1];
+                }
+            }
+        }
+
+        return uv;
     }
 
     /** نقاط الوجه الحي المقابلة لنقاط القناع، من إحداثيات الوجه بالبكسل. */
