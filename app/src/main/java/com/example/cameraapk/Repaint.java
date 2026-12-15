@@ -27,7 +27,7 @@ final class Repaint {
 
     private static final int COUNT = POINTS + OVAL.length;
     // مقدار شد شكل الوجه نحو شكل القناع
-    private static final float SHAPE = 0.3f;
+    private static final float SHAPE = 0.85f;
 
     private final int[] mask;
     private final int mw;
@@ -295,7 +295,7 @@ final class Repaint {
 
         double a = dot / norm;
         double b = cross / norm;
-        float limit = faceWidth * 0.06f;
+        float limit = faceWidth * 0.2f;
 
         for (int i = 0; i < POINTS; i++) {
             double x = maskPoints[i * 2] - mx;
@@ -311,6 +311,14 @@ final class Repaint {
 
             pos[i * 2] += dx;
             pos[i * 2 + 1] += dy;
+        }
+
+        // العينان والفم يبقيان في مكانهما الحقيقي
+        for (int[] ring : HOLES) {
+            for (int i : ring) {
+                pos[i * 2] = cam[i * 2];
+                pos[i * 2 + 1] = cam[i * 2 + 1];
+            }
         }
     }
 
@@ -481,6 +489,12 @@ final class Repaint {
                         + (c < POINTS ? wc : 0);
                 int back = mix(under[y * w + x], skin,
                         Math.max(0, Math.min(256, (int) (inner * 256))));
+                // ظل ناعم عند التقاء الوجه بالرأس والزوائد
+                float edge = Math.max(0, Math.min(1, 1 - inner));
+                int dim = 256 - (int) (80 * 4 * edge * (1 - edge));
+                back = (((back & 0xff0000) * dim >> 8) & 0xff0000)
+                        | (((back & 0xff00) * dim >> 8) & 0xff00)
+                        | ((back & 0xff) * dim >> 8);
                 float alpha = wa * pa + wb * pb + wc * pc;
 
                 if (alpha <= 0.004f) {
