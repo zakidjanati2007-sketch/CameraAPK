@@ -95,6 +95,11 @@ class MaskReader {
             }
         }
 
+        // أعضاء بشرية حقيقية: ممنوع
+        if (RealFace.looksReal(pixels, w, h, points)) {
+            return result;
+        }
+
         if (!GreenCheck.isGreenMask(pixels, w, h, oval)) {
             return result;
         }
