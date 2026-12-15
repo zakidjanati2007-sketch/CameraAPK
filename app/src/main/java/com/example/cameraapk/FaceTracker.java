@@ -48,6 +48,11 @@ class FaceTracker {
     private float[] smooth;
     private long lastTime;
 
+    /** كل نقاط الوجه (x,y) من 0 إلى 1 لآخر إطار، أو null. */
+    float[] points() {
+        return smooth == null ? null : smooth.clone();
+    }
+
     FaceTracker(Context context) {
 
         landmarker = FaceLandmarker.createFromOptions(context,

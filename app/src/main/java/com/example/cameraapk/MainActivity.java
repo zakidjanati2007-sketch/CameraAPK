@@ -1,15 +1,22 @@
 package com.example.cameraapk;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.graphics.PointF;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
 import android.util.Size;
+import android.view.Gravity;
+import android.view.View;
 import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
@@ -31,7 +38,11 @@ public class MainActivity extends AppCompatActivity {
 
     private static final String TAG = "CameraAPK";
     private static final int REQ_CAMERA = 1;
+    private static final int REQ_PICTURE = 2;
     private static final int MAX_SIDE = 960;
+
+    private FrameLayout root;
+    private View setup;
 
     // خيط للوجه وآخر للشعر حتى لا يبطئ الشعر حركة الصورة
     private final ExecutorService faceThread = Executors.newSingleThreadExecutor();
@@ -49,7 +60,13 @@ public class MainActivity extends AppCompatActivity {
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         view = new FaceView(this);
-        setContentView(view);
+        setContentView(buildScreen());
+
+        try {
+            view.setMask(Mask.load(this));
+        } catch (Exception e) {
+            Log.e(TAG, "saved mask", e);
+        }
 
         faceThread.execute(() -> {
             try {
@@ -91,6 +108,120 @@ public class MainActivity extends AppCompatActivity {
     private void fail(String message, Exception e) {
         Log.e(TAG, message, e);
         runOnUiThread(() -> view.showMessage(message));
+    }
+
+    private View buildScreen() {
+        root = new FrameLayout(this);
+        root.addView(view);
+
+        LinearLayout bar = row();
+        bar.addView(button("رفع قناع", v -> {
+            Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+            pick.setType("image/*");
+            startActivityForResult(pick, REQ_PICTURE);
+        }));
+        bar.addView(button("إزالة القناع", v -> {
+            Mask.delete(this);
+            view.setMask(null);
+        }));
+        root.addView(bar, bottom());
+
+        return root;
+    }
+
+    private LinearLayout row() {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER);
+        return row;
+    }
+
+    private Button button(String label, View.OnClickListener action) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setOnClickListener(action);
+        return button;
+    }
+
+    private FrameLayout.LayoutParams bottom() {
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        p.bottomMargin = Math.round(
+                24 * getResources().getDisplayMetrics().density);
+        return p;
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+
+        if (request != REQ_PICTURE || result != RESULT_OK
+                || data == null || data.getData() == null) {
+            return;
+        }
+
+        Uri uri = data.getData();
+        view.showNotice("جار فحص الصورة...");
+
+        faceThread.execute(() -> {
+            try {
+                MaskReader.Result found = MaskReader.read(this, uri);
+                runOnUiThread(() -> accept(found));
+            } catch (Exception | OutOfMemoryError e) {
+                Log.e(TAG, "picture", e);
+                runOnUiThread(() -> view.showNotice("تعذر قراءة الصورة"));
+            }
+        });
+    }
+
+    private void accept(MaskReader.Result found) {
+        if (found.image == null) {
+            view.showNotice("هذا ممنوع");
+        } else if (found.points != null) {
+            use(new Mask(found.image, found.points, true));
+        } else {
+            askPoints(found.image);
+        }
+    }
+
+    private void use(Mask mask) {
+        view.setMask(mask);
+        view.showNotice("تم وضع القناع");
+
+        try {
+            mask.save(this);
+        } catch (Exception e) {
+            Log.e(TAG, "save mask", e);
+        }
+    }
+
+    // لم تعرف الملامح تلقائيا: يحددها المستخدم
+    private void askPoints(Bitmap image) {
+        closeSetup();
+
+        FrameLayout screen = new FrameLayout(this);
+        screen.setClickable(true);
+
+        MaskSetupView picker = new MaskSetupView(this, image, points -> {
+            closeSetup();
+            use(new Mask(image, points, false));
+        });
+        screen.addView(picker);
+
+        LinearLayout bar = row();
+        bar.addView(button("تراجع", v -> picker.undo()));
+        bar.addView(button("إلغاء", v -> closeSetup()));
+        screen.addView(bar, bottom());
+
+        setup = screen;
+        root.addView(screen);
+    }
+
+    private void closeSetup() {
+        if (setup != null) {
+            root.removeView(setup);
+            setup = null;
+        }
     }
 
     private void startCamera() {
@@ -145,7 +276,8 @@ public class MainActivity extends AppCompatActivity {
             }
 
             List<PointF[]> result = shapes;
-            runOnUiThread(() -> view.show(frame, result, hairLoops));
+            float[] points = face == null ? null : face.points();
+            runOnUiThread(() -> view.show(frame, result, hairLoops, points));
 
         } catch (Exception e) {
             Log.e(TAG, "frame", e);
