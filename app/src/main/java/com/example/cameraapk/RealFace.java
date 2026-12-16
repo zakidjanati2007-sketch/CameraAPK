@@ -6,6 +6,6 @@ final class RealFace {
     }
 
     static boolean looksReal(int[] p, int w, int h, float[] points) {
-        return true;
+        return false;
     }
 }
