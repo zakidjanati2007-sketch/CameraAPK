@@ -23,7 +23,7 @@ import java.util.List;
 /** يقرأ الصورة المرفوعة ويفحصها ويجهزها كقناع. */
 class MaskReader {
 
-    private static final int MAX_SIDE = 640;
+    private static final int MAX_SIDE = 800;
     private static final int[] OVAL = {
             10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288,
             397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136,
@@ -63,33 +63,41 @@ class MaskReader {
                 turn.postRotate(angle);
                 Bitmap turned = Bitmap.createBitmap(picture, 0, 0,
                         picture.getWidth(), picture.getHeight(), turn, true);
-                Bitmap gray = onGray(turned);
-
-                List<List<NormalizedLandmark>> faces = finder.detect(
-                        new BitmapImageBuilder(gray).build()).faceLandmarks();
-
-                if (faces.isEmpty()) {
-                    continue;
-                }
-
-                float[] found = new float[468 * 2];
-
-                for (int i = 0; i < 468; i++) {
-                    found[i * 2] = faces.get(0).get(i).x() * turned.getWidth();
-                    found[i * 2 + 1] =
-                            faces.get(0).get(i).y() * turned.getHeight();
-                }
-
                 int tw = turned.getWidth();
                 int th = turned.getHeight();
                 int[] seen = new int[tw * th];
                 turned.getPixels(seen, 0, tw, 0, 0, tw, th);
-                float score = Orientation.score(seen, tw, th, found);
 
-                if (score > best) {
-                    best = score;
-                    upright = turned;
-                    points = found;
+                // نجرب الصورة كما هي، ثم بهامش حولها (للوجوه الكبيرة)
+                for (int margin = 0; margin < 2; margin++) {
+                    int pad = margin == 0 ? 0 : Math.max(tw, th) / 4;
+                    Bitmap source = pad == 0 ? onGray(turned)
+                            : onGray(withMargin(turned, pad));
+
+                    List<List<NormalizedLandmark>> faces = finder.detect(
+                            new BitmapImageBuilder(source).build())
+                            .faceLandmarks();
+
+                    if (faces.isEmpty()) {
+                        continue;
+                    }
+
+                    float[] found = new float[468 * 2];
+
+                    for (int i = 0; i < 468; i++) {
+                        found[i * 2] = faces.get(0).get(i).x()
+                                * source.getWidth() - pad;
+                        found[i * 2 + 1] = faces.get(0).get(i).y()
+                                * source.getHeight() - pad;
+                    }
+
+                    float score = Orientation.score(seen, tw, th, found);
+
+                    if (score > best) {
+                        best = score;
+                        upright = turned;
+                        points = found;
+                    }
                 }
             }
         }
@@ -265,6 +273,13 @@ class MaskReader {
         }
 
         return Bitmap.createBitmap(p, w, h, Bitmap.Config.ARGB_8888);
+    }
+
+    private static Bitmap withMargin(Bitmap source, int pad) {
+        Bitmap out = Bitmap.createBitmap(source.getWidth() + pad * 2,
+                source.getHeight() + pad * 2, Bitmap.Config.ARGB_8888);
+        new Canvas(out).drawBitmap(source, pad, pad, null);
+        return out;
     }
 
     private static Bitmap onGray(Bitmap source) {

@@ -27,7 +27,7 @@ final class Repaint {
 
     private static final int COUNT = POINTS + OVAL.length;
     // مقدار شد شكل الوجه نحو شكل القناع
-    private static final float SHAPE = 0.85f;
+    private static final float SHAPE = 0.95f;
 
     private final int[] mask;
     private final int mw;
@@ -297,7 +297,7 @@ final class Repaint {
 
         double a = dot / norm;
         double b = cross / norm;
-        float limit = faceWidth * 0.2f;
+        float limit = faceWidth * 0.28f;
 
         for (int i = 0; i < POINTS; i++) {
             double x = maskPoints[i * 2] - mx;
