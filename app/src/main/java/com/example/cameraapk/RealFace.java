@@ -1,4 +1,4 @@
-Package com.example.cameraapk;
+package com.example.cameraapk;
 
 import java.util.HashSet;
 
