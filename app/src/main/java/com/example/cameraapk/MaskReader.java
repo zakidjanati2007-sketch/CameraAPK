@@ -50,31 +50,46 @@ class MaskReader {
                                 .setModelAssetPath("face_landmarker.task")
                                 .build())
                         .setRunningMode(RunningMode.IMAGE)
-                        .setMinFaceDetectionConfidence(0.3f)
-                        .setMinFacePresenceConfidence(0.3f)
+                        .setMinFaceDetectionConfidence(0.15f)
+                        .setMinFacePresenceConfidence(0.15f)
                         .setNumFaces(1)
                         .build())) {
 
-            for (int angle = 0; angle < 360 && points == null; angle += 90) {
+            float best = -Float.MAX_VALUE;
+
+            // نجرب الاتجاهات الأربعة ونختار الذي ترتيب ملامحه أصح
+            for (int angle = 0; angle < 360; angle += 90) {
                 Matrix turn = new Matrix();
                 turn.postRotate(angle);
                 Bitmap turned = Bitmap.createBitmap(picture, 0, 0,
                         picture.getWidth(), picture.getHeight(), turn, true);
+                Bitmap gray = onGray(turned);
 
                 List<List<NormalizedLandmark>> faces = finder.detect(
-                        new BitmapImageBuilder(onGray(turned)).build())
-                        .faceLandmarks();
+                        new BitmapImageBuilder(gray).build()).faceLandmarks();
 
-                if (!faces.isEmpty()) {
+                if (faces.isEmpty()) {
+                    continue;
+                }
+
+                float[] found = new float[468 * 2];
+
+                for (int i = 0; i < 468; i++) {
+                    found[i * 2] = faces.get(0).get(i).x() * turned.getWidth();
+                    found[i * 2 + 1] =
+                            faces.get(0).get(i).y() * turned.getHeight();
+                }
+
+                int tw = turned.getWidth();
+                int th = turned.getHeight();
+                int[] seen = new int[tw * th];
+                turned.getPixels(seen, 0, tw, 0, 0, tw, th);
+                float score = Orientation.score(seen, tw, th, found);
+
+                if (score > best) {
+                    best = score;
                     upright = turned;
-                    points = new float[468 * 2];
-
-                    for (int i = 0; i < 468; i++) {
-                        points[i * 2] =
-                                faces.get(0).get(i).x() * turned.getWidth();
-                        points[i * 2 + 1] =
-                                faces.get(0).get(i).y() * turned.getHeight();
-                    }
+                    points = found;
                 }
             }
         }

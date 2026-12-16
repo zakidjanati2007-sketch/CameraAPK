@@ -37,6 +37,8 @@ class Mask {
     final boolean automatic;
     final float[] texture;
     final short[] triangles;
+    /** أجزاء مجسمة (للأقنعة المدمجة فقط) أو null. */
+    final Solid solid;
 
     /** points: نقاط الوجه (468) إن كان تلقائيا، أو الضغطات بترتيب KEY_NAMES. */
     Mask(Bitmap image, float[] points, boolean automatic) {
@@ -44,6 +46,16 @@ class Mask {
         this.automatic = automatic;
         this.texture = automatic ? withRing(points) : withFrame(points);
         this.triangles = Delaunay.triangulate(texture);
+        this.solid = null;
+    }
+
+    /** قناع مدمج: صورته ونقاطه الـ468 في فضاء الوجه المحايد. */
+    Mask(Bitmap image, float[] points, Solid solid) {
+        this.image = image;
+        this.automatic = true;
+        this.texture = Arrays.copyOf(points, FACE_POINTS * 2);
+        this.triangles = new short[0];
+        this.solid = solid;
     }
 
     private Repaint repaint;
@@ -59,7 +71,8 @@ class Mask {
 
             float[] uv = automatic
                     ? Arrays.copyOf(texture, FACE_POINTS * 2) : locate(face);
-            repaint = new Repaint(pixels, w, h, uv, automatic);
+            repaint = new Repaint(pixels, w, h, uv, automatic && solid == null,
+                    solid == null);
         }
 
         return repaint;

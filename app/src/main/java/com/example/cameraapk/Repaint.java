@@ -55,7 +55,8 @@ final class Repaint {
      * maskPoints: مواضع نقاط الوجه الـ468 داخل صورة القناع.
      * reshape: هل هي نقاط حقيقية من القناع (فيشد الشكل نحوها).
      */
-    Repaint(int[] mask, int mw, int mh, float[] maskPoints, boolean reshape) {
+    Repaint(int[] mask, int mw, int mh, float[] maskPoints, boolean reshape,
+            boolean sprite) {
 
         this.mask = mask;
         this.mw = mw;
@@ -89,7 +90,7 @@ final class Repaint {
 
         height = new float[gray.length];
         blur(gray, height, mw, mh, Math.max(1, mw / 200));
-        head = new HeadPaint(mask, mw, mh, this.maskPoints);
+        head = sprite ? new HeadPaint(mask, mw, mh, this.maskPoints) : null;
     }
 
     // شبكة الوجه تقف أسفل منبت الشعر، فنرفع أعلى الجبهة قليلا
@@ -151,8 +152,7 @@ final class Repaint {
     }
 
     /** face: x,y,z لكل نقطة من الـ468. تعدل pixels مباشرة. */
-    void apply(int[] pixels, int w, int h, float[] face,
-               HeadPaint.Region region) {
+    void apply(int[] pixels, int w, int h, float[] face) {
 
         float[] flat = new float[POINTS * 2];
 
@@ -204,8 +204,10 @@ final class Repaint {
 
         // ما حول الوجه أولا: الرأس ثم أشكال القناع، والوجه فوقهما
         float[] at = anchor(face);
-        head.skin(pixels, source, w, h, region, at[0], at[1], at[2]);
-        head.sprite(pixels, w, h, face, mean / 135f);
+        // أشكال القناع الموجودة خارج الوجه تنقل بكسلاتها كما هي
+        if (head != null) {
+            head.sprite(pixels, w, h, face, mean / 135f);
+        }
 
         if (under.length != pixels.length) {
             under = new int[pixels.length];

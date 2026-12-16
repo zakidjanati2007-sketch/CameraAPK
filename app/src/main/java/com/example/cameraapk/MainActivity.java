@@ -40,6 +40,7 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQ_CAMERA = 1;
     private static final int REQ_PICTURE = 2;
     private static final int MAX_SIDE = 960;
+    private static final float SLOW_MS = 75f;   // نحو 13 إطارا في الثانية
 
     private FrameLayout root;
     private View setup;
@@ -51,9 +52,10 @@ public class MainActivity extends AppCompatActivity {
     private FaceView view;
     private FaceTracker face;
     private volatile Mask mask;
+    private volatile boolean solid3d = true;
+    private float load;
+    private int slowFrames;
     private HairOutliner hair;
-    private HeadSegmenter head;
-    private volatile HeadPaint.Region region;
     private volatile boolean hairBusy;
     private volatile List<PointF[]> hairLoops = new ArrayList<>();
 
@@ -83,11 +85,6 @@ public class MainActivity extends AppCompatActivity {
                 hair = new HairOutliner(this);
             } catch (Exception e) {
                 Log.e(TAG, "hair model", e);
-            }
-            try {
-                head = new HeadSegmenter(this);
-            } catch (Exception e) {
-                Log.e(TAG, "head model", e);
             }
         });
 
@@ -122,6 +119,19 @@ public class MainActivity extends AppCompatActivity {
         root = new FrameLayout(this);
         root.addView(view);
 
+        LinearLayout bars = new LinearLayout(this);
+        bars.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout top = row();
+        top.addView(button("أقنعة", v -> chooseBuiltIn()));
+        top.addView(button("مجسم", v -> {
+            solid3d = !solid3d;
+            slowFrames = 0;
+            load = 0;
+            view.showNotice(solid3d ? "الوضع المجسم" : "الوضع المسطح");
+        }));
+        bars.addView(top);
+
         LinearLayout bar = row();
         bar.addView(button("رفع قناع", v -> {
             Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
@@ -132,9 +142,26 @@ public class MainActivity extends AppCompatActivity {
             Mask.delete(this);
             setMask(null);
         }));
-        root.addView(bar, bottom());
+        bars.addView(bar);
+        root.addView(bars, bottom());
 
         return root;
+    }
+
+    // الأقنعة المدمجة: لا تُحفظ، تختار كل مرة
+    private void chooseBuiltIn() {
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("اختر قناعا")
+                .setItems(BuiltInMasks.NAMES, (dialog, which) ->
+                        faceThread.execute(() -> {
+                            Mask built = BuiltInMasks.create(which);
+                            runOnUiThread(() -> {
+                                solid3d = true;
+                                load = 0;
+                                setMask(built);
+                            });
+                        }))
+                .show();
     }
 
     private LinearLayout row() {
@@ -267,6 +294,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void analyze(ImageProxy image) {
 
+        long start = SystemClock.elapsedRealtime();
+
         try {
             Bitmap frame = upright(image);
             List<PointF[]> shapes = null;
@@ -281,22 +310,14 @@ public class MainActivity extends AppCompatActivity {
             Mask current = mask;
             boolean wearing = current != null && points != null;
 
-            if (points == null) {
-                region = null;
-            }
-
-            // مع القناع نقسم الرأس، وبدونه نرسم محيط الشعر
-            if (!hairBusy && (wearing ? head != null : hair != null)) {
+            // بدون قناع نرسم محيط الشعر
+            if (!wearing && hair != null && !hairBusy) {
                 hairBusy = true;
                 hairThread.execute(() -> {
                     try {
-                        if (wearing) {
-                            region = head.segment(frame, points);
-                        } else {
-                            hairLoops = hair.outline(frame);
-                        }
+                        hairLoops = hair.outline(frame);
                     } catch (Exception e) {
-                        Log.e(TAG, "segment", e);
+                        Log.e(TAG, "hair", e);
                     } finally {
                         hairBusy = false;
                     }
@@ -305,12 +326,34 @@ public class MainActivity extends AppCompatActivity {
 
             List<PointF[]> result = shapes;
             Bitmap shown = wearing ? wear(frame, current, points) : frame;
+            watchSpeed(start, current);
             runOnUiThread(() -> view.show(shown, result, hairLoops));
 
         } catch (Exception e) {
             Log.e(TAG, "frame", e);
         } finally {
             image.close();
+        }
+    }
+
+    // إذا بطؤ الأداء نعود إلى الوضع المسطح
+    private void watchSpeed(long start, Mask current) {
+
+        long took = SystemClock.elapsedRealtime() - start;
+        load = load * 0.9f + took * 0.1f;
+
+        if (current == null || current.solid == null || !solid3d) {
+            slowFrames = 0;
+            return;
+        }
+
+        slowFrames = load > SLOW_MS ? slowFrames + 1 : 0;
+
+        if (slowFrames > 45) {
+            solid3d = false;
+            slowFrames = 0;
+            runOnUiThread(() -> view.showNotice(
+                    "الأداء بطيء: عدت إلى الوضع المسطح"));
         }
     }
 
@@ -321,7 +364,19 @@ public class MainActivity extends AppCompatActivity {
         int h = frame.getHeight();
         int[] pixels = new int[w * h];
         frame.getPixels(pixels, 0, w, 0, 0, w, h);
-        current.repaint(points).apply(pixels, w, h, points, region);
+        Solid solid = solid3d ? current.solid : null;
+        float light = 1f;
+
+        if (solid != null) {
+            light = Solid.brightness(pixels, w, h, points);
+            solid.draw(pixels, w, h, points, light, false);
+        }
+
+        current.repaint(points).apply(pixels, w, h, points);
+
+        if (solid != null) {
+            solid.draw(pixels, w, h, points, light, true);
+        }
 
         return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888);
     }
@@ -351,10 +406,6 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         hairThread.execute(() -> {
-            if (head != null) {
-                head.close();
-                head = null;
-            }
             if (hair != null) {
                 hair.close();
                 hair = null;
